@@ -1,5 +1,5 @@
 set_project("MSL")
-set_version("1.0.0")
+set_version("1.1.0")
 set_xmakever("3.0.3")
 set_warnings("all")
 set_allowedplats("windows", "linux", "macosx", "mingw")

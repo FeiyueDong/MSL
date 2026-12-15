@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "fft.hpp"
+#include "welch.hpp"
 #include "window.hpp"
 
 namespace msl::signal {
@@ -52,83 +53,11 @@ inline void cpsd_welch(std::span<const double> x,
                        size_t segment_length = 1024,
                        size_t nfft = 0,
                        double sampling_rate = 1.0) {
-    if (segment_length == 0) {
-        throw std::invalid_argument(
-            "CPSD Welch: segment_length must be greater than 0");
-    }
-    nfft = nfft == 0 ? segment_length : nfft;
-    if (nfft < segment_length) {
-        throw std::invalid_argument(
-            "CPSD Welch: nfft must be at least segment_length");
-    }
-    if (sampling_rate <= 0.0) {
-        throw std::invalid_argument(
-            "CPSD Welch: sampling_rate must be greater than 0");
-    }
-    if (noverlap >= segment_length) {
-        throw std::invalid_argument(
-            "CPSD Welch: noverlap must be less than segment_length");
-    }
-    if (x.size() != y.size()) {
-        throw std::invalid_argument("Input signals must have the same length.");
-    }
-    if (window.size() != segment_length) {
-        throw std::invalid_argument(
-            "CPSD Welch: window size must be equal to segment_length");
-    }
-    if (output.size() != nfft) {
-        throw std::invalid_argument(
-            "CPSD Welch: output buffer size must be equal to nfft");
-    }
-    if (x.size() < segment_length || y.size() < segment_length) {
-        throw std::invalid_argument(
-            "CPSD Welch: input signals must be at least as long "
-            "as segment_length.");
-    }
-    const size_t step = segment_length - noverlap;
-    const size_t num_segments = 1 + (x.size() - segment_length) / step;
-
-    std::vector<std::complex<double>> psd_accum(nfft,
-                                                std::complex<double>(0.0, 0.0));
-    double window_norm = 0.0;
-    for (double w : window) {
-        window_norm += w * w;
-    }
-    if (window_norm == 0.0) {
-        throw std::invalid_argument(
-            "CPSD Welch: window energy must be greater than 0");
-    }
-
-    for (size_t seg = 0; seg < num_segments; ++seg) {
-        size_t start = seg * step;
-
-        std::vector<double> x_segment(x.begin() + start,
-                                      x.begin() + start + segment_length);
-        std::vector<double> y_segment(y.begin() + start,
-                                      y.begin() + start + segment_length);
-
-        // Apply window
-        for (size_t i = 0; i < segment_length; ++i) {
-            x_segment[i] *= window[i];
-            y_segment[i] *= window[i];
-        }
-
-        // Compute FFTs
-        auto Xf = signal::fft(x_segment, nfft);
-        auto Yf = signal::fft(y_segment, nfft);
-
-        // Accumulate cross power
-        for (size_t k = 0; k < nfft; ++k) {
-            psd_accum[k] += Xf[k] * std::conj(Yf[k]);
-        }
-    }
-
-    // Average and normalize
-    const double scale =
-        static_cast<double>(num_segments) * window_norm * sampling_rate;
-    for (size_t k = 0; k < nfft; ++k) {
-        output[k] = psd_accum[k] / scale;
-    }
+    cpsd_welch(x,
+               y,
+               output,
+               window,
+               welch_options{segment_length, noverlap, nfft, sampling_rate});
 }
 
 /**
@@ -151,11 +80,11 @@ cpsd_welch(std::span<const double> x,
            size_t segment_length = 1024,
            size_t nfft = 0,
            double sampling_rate = 1.0) {
-    nfft = nfft == 0 ? segment_length : nfft;
-    std::vector<std::complex<double>> output(nfft);
-    cpsd_welch(
-        x, y, output, window, noverlap, segment_length, nfft, sampling_rate);
-    return output;
+    return cpsd_welch(
+        x,
+        y,
+        window,
+        welch_options{segment_length, noverlap, nfft, sampling_rate});
 }
 
 /**
@@ -235,25 +164,10 @@ inline void psd_welch(std::span<const double> x,
                       size_t segment_length = 1024,
                       size_t nfft = 0,
                       double sampling_rate = 1.0) {
-    nfft = nfft == 0 ? segment_length : nfft;
-    if (output.size() != nfft) {
-        throw std::invalid_argument(
-            "PSD Welch: output buffer size must be equal to nfft");
-    }
-
-    std::vector<std::complex<double>> cpsd_result(nfft);
-    cpsd_welch(x,
-               x,
-               cpsd_result,
-               window,
-               noverlap,
-               segment_length,
-               nfft,
-               sampling_rate);
-
-    for (size_t k = 0; k < nfft; ++k) {
-        output[k] = std::real(cpsd_result[k]);
-    }
+    psd_welch(x,
+              output,
+              window,
+              welch_options{segment_length, noverlap, nfft, sampling_rate});
 }
 
 /**
@@ -274,10 +188,10 @@ psd_welch(std::span<const double> x,
           size_t segment_length = 1024,
           size_t nfft = 0,
           double sampling_rate = 1.0) {
-    nfft = nfft == 0 ? segment_length : nfft;
-    std::vector<double> output(nfft);
-    psd_welch(x, output, window, noverlap, segment_length, nfft, sampling_rate);
-    return output;
+    return psd_welch(
+        x,
+        window,
+        welch_options{segment_length, noverlap, nfft, sampling_rate});
 }
 
 /**

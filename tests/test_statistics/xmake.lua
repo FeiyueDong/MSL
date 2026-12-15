@@ -1,0 +1,5 @@
+target("test_statistics")
+    set_kind("binary")
+    add_files("./*.cpp")
+    add_deps("msl")
+    set_group("tests")

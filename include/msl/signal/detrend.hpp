@@ -17,12 +17,14 @@
 #define MSL_DETREND_HPP
 
 #include <cstddef>
+#include <numeric>
 #include <span>
 #include <stdexcept>
 #include <vector>
 
 #include "matrix/real_matrix_base.hpp"
 #include "polynomial/polynomial.hpp"
+#include "statistics/descriptive.hpp"
 
 namespace msl::signal {
 /**
@@ -46,11 +48,11 @@ detrend(std::span<const double> data, std::span<double> result, std::size_t n) {
     }
 
     if (n == 0) {
-        auto mean_val = std::accumulate(data.begin(), data.end(), 0.0)
-                        / static_cast<double>(data.size());
+        const auto c = statistics::detail::measure(data);
         for (std::size_t i = 0; i < data.size(); ++i) {
-            result[i] = data[i] - mean_val;
+            result[i] = c.centered(data[i]) * c.scale;
         }
+        return;
     }
 
     // Generate x values

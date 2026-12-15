@@ -1,4 +1,8 @@
 #include <algorithm>
+#include <array>
+#include <limits>
+#include <numeric>
+#include <span>
 #include <cmath>
 #include <complex>
 #include <filesystem>
@@ -623,6 +627,20 @@ int test_normalized_correlation() {
     EXPECT_TRUE(std::isnan(signal::xcorr_normalized(x, constant, 2)[0]));
     const std::vector<double> partly_constant{1., 1., 1., 1., 1., 1., 2., 3.};
     EXPECT_TRUE(std::isnan(signal::xcorr_normalized(partly_constant, x, 2)[0]));
+    const auto curve = signal::xcorr_normalized_fft(x, y, 6);
+    std::vector<double> direct(13), reverse(13);
+    signal::xcorr_normalized(x, y, direct, 6);
+    signal::xcorr_normalized_fft(y, x, reverse, 6);
+    for (size_t j = 0; j < curve.size(); ++j) {
+        EXPECT_NEAR(curve[j], direct[j], 1e-12);
+        EXPECT_NEAR(curve[j], reverse[12 - j], 1e-12);
+    }
+    EXPECT_NEAR(curve[8], 1., 1e-12);
+    EXPECT_NEAR(reverse[4], 1., 1e-12);
+    EXPECT_NEAR(signal::xcorr_normalized_fft(x, neg, 0)[0], -1., 1e-12);
+    EXPECT_NEAR(signal::xcorr_normalized_fft(wide_x, wide_y, 1)[2], 1., 1e-12);
+    EXPECT_TRUE(std::isnan(
+        signal::xcorr_normalized_fft(partly_constant, x, 2)[0]));
     bool rejected = false;
     try { signal::xcorr_normalized(x, x, x.size()-1); }
     catch (const std::invalid_argument &) { rejected = true; }
@@ -636,7 +654,122 @@ int test_normalized_correlation() {
     return 0;
 }
 
+static void test_shared_spectra() {
+    using namespace msl::signal;
+    const auto w = hann_window(4, WindowMode::Periodic);
+    EXPECT_TRUE(hann_window(4) == hann_window(4, WindowMode::Symmetric));
+    EXPECT_TRUE(hann_window(0, WindowMode::Periodic).empty());
+    EXPECT_EQ(blackman_window(1, WindowMode::Periodic).front(), 1.);
+    EXPECT_NEAR(w[3], .5, 1e-15);
+    EXPECT_NEAR(hamming_window(4, WindowMode::Periodic)[3], .54, 1e-15);
+    EXPECT_NEAR(blackman_window(4, WindowMode::Periodic)[3], .34, 1e-15);
+    const double large[]{1e16, 1e16 + 2};
+    EXPECT_TRUE(detrend(large, 0) == std::vector<double>({-1, 1}));
+
+    const double x[]{2, -1, 4, 0, 3, -2, 5, 1, 99},
+        y[]{4, 0, 3, -2, 5, 1, 9, -3, 5};
+    const std::span<const double> columns[]{x, y};
+    const std::array<size_t, 2> pairs[]{{1, 0}, {0, 1}, {0, 0}, {1, 0}};
+    matrix::matrixd data(9, 2);
+    for (size_t j = 0; j < 2; ++j)
+        std::copy(columns[j].begin(), columns[j].end(), data.column(j).begin());
+    welch_options o{
+        4, 2, 5, 10., DetrendMode::Constant, SpectrumSides::OneSided};
+    const auto shared = welch(columns, pairs, w, o);
+    const auto from_matrix = welch(data, pairs, w, o);
+    EXPECT_EQ(shared.segment_count, 3u);
+    EXPECT_EQ(shared.psd.rows(), 3u);
+    EXPECT_EQ(shared.cpsd.cols(), 4u);
+    EXPECT_TRUE(shared.pairs == from_matrix.pairs);
+    EXPECT_EQ(shared.frequencies[2], 4.);
+    // SciPy 1.18.1 welch(x) and csd(y,x), periodic Hann, 4/2/5, fs=10.
+    const double expected[]{.05, .6971290217422738, 2.5341209782577256};
+    const std::complex<double> cross[]{{.022222222222222216, 0},
+                                       {.5632224812918033, -.458836932812331},
+                                       {3.470110852041529, -.509933270823066}};
+    std::vector<double> p(3);
+    std::vector<std::complex<double>> c(3);
+    psd_welch(x, p, w, o);
+    cpsd_welch(x, y, c, w, o);
+    for (size_t k = 0; k < p.size(); ++k) {
+        EXPECT_NEAR(p[k], expected[k], 1e-12);
+        EXPECT_CPLX_NEAR(c[k], cross[k], 1e-12);
+        EXPECT_NEAR(shared.psd(k, 0), p[k], 1e-12);
+        EXPECT_CPLX_NEAR(shared.cpsd(k, 1), c[k], 1e-12);
+        EXPECT_CPLX_NEAR(shared.cpsd(k, 0), std::conj(c[k]), 1e-12);
+        EXPECT_CPLX_NEAR(shared.cpsd(k, 2), std::complex<double>(p[k]), 1e-12);
+        EXPECT_CPLX_NEAR(from_matrix.cpsd(k, 3), shared.cpsd(k, 0), 1e-12);
+        // Both principal minors and determinant of the two-channel matrix.
+        EXPECT_TRUE(p[k] >= 0 && shared.psd(k, 1) >= 0
+                    && p[k] * shared.psd(k, 1) >= std::norm(c[k]) - 1e-12);
+    }
+    double energy = 0;
+    for (size_t start : {0, 2, 4}) {
+        const double mean =
+            (x[start] + x[start + 1] + x[start + 2] + x[start + 3]) / 4;
+        for (size_t j = 0; j < 4; ++j)
+            energy += std::pow((x[start + j] - mean) * w[j], 2);
+    }
+    EXPECT_NEAR(
+        std::accumulate(p.begin(), p.end(), 0.) * 2, energy / (3 * 1.5), 1e-12);
+    o.nfft = 8;
+    const auto only = welch(columns, {}, w, o);
+    EXPECT_EQ(only.cpsd.rows(), 5u);
+    EXPECT_EQ(only.cpsd.cols(), 0u);
+    EXPECT_NEAR(only.psd(4, 0), 1.4777777777777776, 1e-12);
+    o.sides = SpectrumSides::TwoSided;
+    const auto full = welch(columns, {}, w, o);
+    EXPECT_EQ(full.frequencies[7], 8.75);
+    EXPECT_NEAR(full.psd(4, 0), only.psd(4, 0), 1e-12);
+    EXPECT_NEAR(full.psd(1, 0) * 2, only.psd(1, 0), 1e-12);
+    o.detrend = DetrendMode::None;
+    EXPECT_TRUE(psd_welch(x, w, o) == psd_welch(x, w, 2, 4, 8, 10.));
+
+    const auto rejects = [](auto call) {
+        try {
+            call();
+        } catch (const std::invalid_argument &) {
+            return true;
+        }
+        return false;
+    };
+    const std::array<size_t, 2> bad[]{{0, 2}};
+    EXPECT_TRUE(rejects([&] { welch(columns, bad, w, o); }));
+    EXPECT_TRUE(rejects([&] { psd_welch(x, p, w, o); }));
+    o.sampling_rate = NAN;
+    EXPECT_TRUE(rejects([&] { psd_welch(x, w, o); }));
+
+    const double a[]{1e250, -1e250}, b[]{-1e-250, 1e-250}, zero[]{0, 0};
+    const std::span<const double> scaled[]{a, b, zero};
+    const auto rect = rectangular_window(2);
+    o = {2, 0};
+    const double mixed[]{1e250, 1e250, 1, -1}, masked[]{1e250, 1}, mask[]{0, 1};
+    EXPECT_NEAR(psd_welch(mixed, rect, o)[1], 1., 1e-12);
+    EXPECT_NEAR(psd_welch(masked, mask, o)[0], 1., 1e-12);
+    const auto r = welch(scaled, pairs, rect, o, WelchScaling::Normalized);
+    EXPECT_EQ(r.segment_count, 1u);
+    EXPECT_EQ(r.scales[2], 1.);
+    EXPECT_EQ(r.psd(1, 2), 0.);
+    EXPECT_TRUE(std::isinf(psd_welch(a, rect, o)[1]));
+    EXPECT_NEAR(cpsd_welch(a, b, rect, o)[1].real(), -2., 1e-12);
+    EXPECT_NEAR(r.cpsd(1, 1).real() * r.scales[0] * r.scales[1], -2., 1e-12);
+    const auto msc = magnitude_squared_coherence(
+        r.psd.column(0), r.psd.column(1), r.cpsd.column(1));
+    EXPECT_TRUE(std::isnan(msc[0]));
+    EXPECT_NEAR(msc[1], 1., 1e-12);
+    const double powers[]{1e300, 1e-300, 1};
+    const std::complex<double> spectrum[]{5e299, 5e-301, 2.};
+    magnitude_squared_coherence(powers, powers, spectrum, p);
+    EXPECT_NEAR(p[0], .25, 1e-15);
+    EXPECT_NEAR(p[1], .25, 1e-15);
+    EXPECT_TRUE(std::isnan(p[2]));
+    p[0] = -1.;
+    EXPECT_TRUE(
+        rejects([&] { magnitude_squared_coherence(p, powers, spectrum); }));
+}
+
 int main() {
+    test_shared_spectra();
     int result = test_normalized_correlation() + test_fft() + test_fft_matrix_roundtrip()
                  + test_butterworth_lowpass_highpass()
                  + test_butterworth_bandpass() + test_butterworth_bandstop()

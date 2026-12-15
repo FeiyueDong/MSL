@@ -12,11 +12,17 @@
 #ifndef MSL_CROSS_COVARIANCE_HPP
 #define MSL_CROSS_COVARIANCE_HPP
 
+#include "fft.hpp"
+#include "statistics/correlation.hpp"
+#include "statistics/descriptive.hpp"
+
 #include <algorithm>
-#include <cstddef>
+#include <bit>
 #include <cmath>
-#include <limits>
+#include <complex>
+#include <cstddef>
 #include <cstdlib>
+#include <limits>
 #include <numeric>
 #include <span>
 #include <stdexcept>
@@ -82,67 +88,149 @@ inline std::vector<double> xcov_unbiased(std::span<const double> x,
     return xcov_unbiased(x, y, x.size() - 1);
 }
 
-/**
- * Overlap-local Pearson correlation at lags [-max_lag, +max_lag].
- * Positive k compares x[n+k] with y[n]. Inputs must be equal-length,
- * finite, N >= 2, max_lag <= N-2. Zero overlap variance returns NaN.
- * Direct O(N * max_lag) evaluation; no FFT or interpolation.
- */
-inline std::vector<double> xcorr_normalized(std::span<const double> x,
-                                           std::span<const double> y,
-                                           std::size_t max_lag) {
-    if (x.size() != y.size() || x.size() < 2 || max_lag > x.size() - 2
-        || max_lag > (std::numeric_limits<std::size_t>::max() - 1) / 2
-        || x.size() > static_cast<std::size_t>(
-                           std::numeric_limits<std::ptrdiff_t>::max()))
-        throw std::invalid_argument("Normalized cross-correlation: invalid lengths/lag");
-    for (std::size_t i = 0; i < x.size(); ++i)
-        if (!std::isfinite(x[i]) || !std::isfinite(y[i]))
-            throw std::invalid_argument("Normalized cross-correlation: finite inputs required");
-    // Same-sign subtraction preserves small changes on a large DC offset.
-    // Opposite-sign values are scaled first to avoid subtraction overflow.
-    const auto delta = [](double value, double anchor, double scale) {
-        if (scale == 0.) return 0.;
-        return std::signbit(value) == std::signbit(anchor)
-                   ? (value-anchor)/scale : value/scale-anchor/scale;
-    };
-    std::vector<double> result(2 * max_lag + 1,
-                               std::numeric_limits<double>::quiet_NaN());
-    const auto limit = static_cast<std::ptrdiff_t>(max_lag);
-    for (auto k = -limit; k <= limit; ++k) {
-        const auto ax = k > 0 ? static_cast<std::size_t>(k) : 0;
-        const auto by = k < 0 ? static_cast<std::size_t>(-k) : 0;
-        const auto count = x.size() - static_cast<std::size_t>(std::abs(k));
-        double sx = 0., sy = 0.;
-        for (std::size_t n = 0; n < count; ++n) {
-            sx = std::max(sx, std::abs(x[ax+n]));
-            sy = std::max(sy, std::abs(y[by+n]));
-        }
-        // Scale each overlap separately: extreme samples outside it must
-        // not erase its variation. Anchor each overlap at its first value. Constant overlaps stay
-        // exactly zero even when summing a non-binary-representable value.
-        double mx = 0., my = 0.;
-        for (std::size_t n = 0; n < count; ++n) {
-            mx += delta(x[ax+n], x[ax], sx);
-            my += delta(y[by+n], y[by], sy);
-        }
-        mx /= static_cast<double>(count);
-        my /= static_cast<double>(count);
-        double xx = 0., yy = 0., xy = 0.;
-        for (std::size_t n = 0; n < count; ++n) {
-            const double dx = delta(x[ax+n], x[ax], sx) - mx;
-            const double dy = delta(y[by+n], y[by], sy) - my;
-            xx += dx*dx;
-            yy += dy*dy;
-            xy += dx*dy;
-        }
-        if (xx > 0. && yy > 0.)
-            result[static_cast<std::size_t>(k+limit)] =
-                std::clamp((xy / std::sqrt(xx)) / std::sqrt(yy), -1., 1.);
-    }
-    return result;
+namespace detail {
+inline std::size_t
+correlation_size(std::size_t n, std::size_t m, std::size_t lag) {
+    if (n != m || n < 2 || lag > n - 2
+        || lag > (std::numeric_limits<std::size_t>::max() - 1) / 2
+        || n > static_cast<std::size_t>(
+               std::numeric_limits<std::ptrdiff_t>::max()))
+        throw std::invalid_argument(
+            "Normalized cross-correlation: invalid lengths/lag");
+    return 2 * lag + 1;
 }
 
+inline std::size_t correlation_fft_size(std::size_t n) {
+    // Eigen's KissFFT plan key packs the direction bit into a signed int.
+    constexpr auto limit = std::bit_floor(
+        static_cast<unsigned>(std::numeric_limits<int>::max() / 2));
+    if (n > limit / 2)
+        throw std::invalid_argument(
+            "Normalized cross-correlation: FFT too long");
+    return std::bit_ceil(2 * n - 1);
+}
+
+inline double local_pearson(std::span<const double> x,
+                            std::span<const double> y) {
+    return statistics::detail::correlation(
+        statistics::detail::moments(x, y, true, false));
+}
+
+struct lag_moments {
+    double sum{}, energy{};
+};
+
+struct correlation_series {
+    std::vector<lag_moments> prefix;
+    std::vector<std::complex<double>> spectrum;
+
+    correlation_series(std::span<const double> x,
+                       std::size_t nfft,
+                       const statistics::detail::coordinates &c)
+        : prefix(x.size() + 1) {
+        std::vector<double> values(nfft);
+        statistics::detail::compensated_sum sum, energy;
+        for (std::size_t i = 0; i < x.size(); ++i) {
+            const double v = c.centered(x[i]);
+            values[i] = v;
+            sum.add(v);
+            energy.add(v * v);
+            prefix[i + 1] = {sum.value(), energy.value()};
+        }
+        spectrum = fft(values);
+    }
+
+    lag_moments overlap(std::size_t start, std::size_t count) const {
+        const auto a = prefix[start], b = prefix[start + count];
+        const double sum = b.sum - a.sum;
+        return {sum, b.energy - a.energy - sum * sum / count};
+    }
+};
+} // namespace detail
+
+/// Direct Pearson on each overlap. Positive k compares x[n+k] with y[n].
+inline void xcorr_normalized(std::span<const double> x,
+                             std::span<const double> y,
+                             std::span<double> output,
+                             std::size_t max_lag) {
+    if (output.size() != detail::correlation_size(x.size(), y.size(), max_lag))
+        throw std::invalid_argument(
+            "Normalized cross-correlation: wrong output length");
+    for (std::size_t i = 0; i < x.size(); ++i)
+        if (!std::isfinite(x[i]) || !std::isfinite(y[i]))
+            throw std::invalid_argument(
+                "Normalized cross-correlation: finite inputs required");
+    for (std::size_t j = 0; j < output.size(); ++j) {
+        const auto ax = j > max_lag ? j - max_lag : 0;
+        const auto by = j < max_lag ? max_lag - j : 0;
+        const auto count = x.size() - ax - by;
+        output[j] =
+            detail::local_pearson(x.subspan(ax, count), y.subspan(by, count));
+    }
+}
+
+inline std::vector<double> xcorr_normalized(std::span<const double> x,
+                                            std::span<const double> y,
+                                            std::size_t max_lag) {
+    std::vector<double> out(
+        detail::correlation_size(x.size(), y.size(), max_lag));
+    xcorr_normalized(x, y, out, max_lag);
+    return out;
+}
+
+/// Linear FFT product sums with overlap-local centering and normalization.
+inline void xcorr_normalized_fft(std::span<const double> x,
+                                 std::span<const double> y,
+                                 std::span<double> output,
+                                 std::size_t max_lag) {
+    if (output.size() != detail::correlation_size(x.size(), y.size(), max_lag))
+        throw std::invalid_argument("FFT correlation: wrong output length");
+    const auto nfft = detail::correlation_fft_size(x.size());
+    const auto cx = statistics::detail::measure(x);
+    const auto cy = statistics::detail::measure(y);
+    // Check the original values. A scaled array may lose local variation.
+    if (cx.low == cx.high || cy.low == cy.high) {
+        std::fill(output.begin(),
+                  output.end(),
+                  std::numeric_limits<double>::quiet_NaN());
+        return;
+    }
+    detail::correlation_series a(x, nfft, cx), b(y, nfft, cy);
+    for (std::size_t i = 0; i < nfft; ++i)
+        a.spectrum[i] *= std::conj(b.spectrum[i]);
+    const auto products = ifft_real(a.spectrum);
+    for (std::size_t j = 0; j < output.size(); ++j) {
+        const auto ax = j > max_lag ? j - max_lag : 0;
+        const auto by = j < max_lag ? max_lag - j : 0;
+        const auto count = x.size() - ax - by;
+        const auto u = a.overlap(ax, count), v = b.overlap(by, count);
+        // Prefix subtraction and FFT roundoff scale with full-record
+        // energy. Limit amplification from either variance to about 1e4.
+        if (u.energy > 1e-4 * a.prefix.back().energy
+            && v.energy > 1e-4 * b.prefix.back().energy) {
+            const double product = products[by ? nfft - by : ax];
+            const double r = (product - u.sum * v.sum / count)
+                             / std::sqrt(u.energy * v.energy);
+            if (std::abs(r)
+                <= 1 + 64 * std::numeric_limits<double>::epsilon()) {
+                output[j] = std::clamp(r, -1., 1.);
+                continue;
+            }
+        }
+        output[j] =
+            detail::local_pearson(x.subspan(ax, count), y.subspan(by, count));
+    }
+}
+
+inline std::vector<double> xcorr_normalized_fft(std::span<const double> x,
+                                                std::span<const double> y,
+                                                std::size_t max_lag) {
+    const auto size = detail::correlation_size(x.size(), y.size(), max_lag);
+    detail::correlation_fft_size(x.size());
+    std::vector<double> out(size);
+    xcorr_normalized_fft(x, y, out, max_lag);
+    return out;
+}
 } // namespace msl::signal
 
 #endif // MSL_CROSS_COVARIANCE_HPP

@@ -1,4 +1,5 @@
 #include "signal/butterworth_filter.hpp"
+#include "signal/coherence.hpp"
 #include "signal/cross_covariance.hpp"
 #include "signal/detrend.hpp"
 #include "signal/fft.hpp"

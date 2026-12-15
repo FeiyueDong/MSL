@@ -24,6 +24,7 @@ include only `xmake/products.lua` and depend on `msl`; this publishes both
 ```sh
 xmake run test_matrix
 xmake run test_signal
+xmake run test_statistics
 xmake run test_difference
 xmake run test_integral
 xmake run test_interp
@@ -53,14 +54,14 @@ xmake run test_ode
 | `include/msl/<module>.hpp` | Public aggregator headers |
 | `include/msl/<module>/` | Header-only implementations |
 | `xmake/products.lua` | Product target and public dependency/includes |
-| `tests/` | Eight test targets and shared helpers |
+| `tests/` | Nine test targets and shared helpers |
 | `matlab/validation/` | Independent numerical comparisons |
 | `docs/` | Current API, compatibility, and development guides |
 | `resource/` | Reference data and legacy MATLAB utilities |
 
 Namespaces mirror modules: `msl::matrix`, `msl::signal`, `msl::difference`,
 `msl::integral`, `msl::interp`, `msl::polynomial`, `msl::equation`,
-`msl::ode`, `msl::utils`.
+`msl::ode`, `msl::statistics`, `msl::utils`.
 
 ## Numerical and API conventions
 
@@ -72,7 +73,9 @@ Namespaces mirror modules: `msl::matrix`, `msl::signal`, `msl::difference`,
 - **Decompositions**: LU returns permutation plus factors with `P*A = L*U`;
   real nonsymmetric eigendecomposition preserves complex eigenpairs.
 - **Spectra**: single-frame power spectra are unnormalized; Welch PSD/CPSD
-  are density-normalized, full two-sided spectra using `X * conj(Y)`.
+  use `X * conj(Y)` and default to two-sided densities with no detrending.
+- **Statistics**: variance defaults to `ddof = 0`. Quantiles use linear
+  interpolation. Positive lag means the first signal is delayed.
 - **Filtering**: cutoffs are normalized to Nyquist. `filtfilt` uses odd
   reflection with `3 * filter_order` padding and a direct initial-state solve.
 - **Polynomial coefficients**: ascending powers, unlike MATLAB `polyfit`.

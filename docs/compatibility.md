@@ -4,6 +4,30 @@ This guide helps update callers written against earlier MSL interfaces. The
 module documentation describes the current API; the replacements below use
 that API directly, without compatibility aliases.
 
+## Changes in 1.1.0
+
+- [Statistics](statistics.md) is available through `<msl/statistics.hpp>`.
+  The product target and dependency declaration are unchanged.
+- Existing window calls remain symmetric. Positional Welch calls still use
+  full two-sided physical densities, no detrending and `X * conj(Y)`.
+  [Signal](signal.md) documents explicit options, shared Welch, and MSC.
+  The new overloads may require an explicit function pointer type when
+  taking the address of an overloaded name.
+- Welch now rejects nonfinite samples (including unused tails), nonfinite
+  sampling rates, nonfinite window values or energy, and FFT lengths outside
+  the backend range with `std::invalid_argument`. Previously some of these
+  inputs propagated NaN or produced misleading zero densities. A length-one
+  transform is evaluated directly. Per-frame binary scaling, FFT reuse and
+  accumulation order can affect rounding. Single-frame power functions keep
+  their original unnormalized definitions.
+- `xcorr_normalized` remains direct and uses compensated local Pearson
+  moments. Last-bit differences are possible. `xcorr_normalized_fft` is
+  opt-in and `xcov_unbiased` is unchanged.
+- `detrend(data, result, 0)` now returns immediately after stable mean
+  removal, including when the input and output are the same buffer.
+  It rejects nonfinite data. The old fall-through ran polynomial fitting
+  again. Positive degrees and the explicit-coordinate overload are unchanged.
+
 ## Replaced names and return types
 
 | Earlier call | Current API | Contract |

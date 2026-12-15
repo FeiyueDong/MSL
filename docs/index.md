@@ -25,7 +25,8 @@ SciPy reference values and require no Python installation.
 | Module | Namespace | Public header | Purpose |
 |--------|-----------|---------------|---------|
 | [Matrix](matrix.md) | `msl::matrix` | `msl/matrix.hpp` | Real/complex matrices, views, decompositions, Eigen interop |
-| [Signal](signal.md) | `msl::signal` | `msl/signal.hpp` | FFT/IFFT, Butterworth and Fourier filters, spectra, covariance, detrending |
+| [Statistics](statistics.md) | `msl::statistics` | `msl/statistics.hpp` | Moments, quantiles, robust dispersion, Pearson correlation, linear fits |
+| [Signal](signal.md) | `msl::signal` | `msl/signal.hpp` | FFT/IFFT, Butterworth and Fourier filters, shared Welch spectra, coherence, correlation, covariance, detrending |
 | [Difference](difference.md) | `msl::difference` | `msl/difference.hpp` | Differences, gradients, vector calculus, Savitzky-Golay derivatives |
 | [Integral](integral.md) | `msl::integral` | `msl/integral.hpp` | Trapezoidal, Simpson, Romberg, adaptive quadrature |
 | [Interpolation](interp.md) | `msl::interp` | `msl/interp.hpp` | Linear, cubic spline, Akima, PCHIP, nearest, polynomial interpolation |

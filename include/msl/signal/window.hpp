@@ -17,6 +17,7 @@
 #define MSL_WINDOW_HPP
 
 #include <cmath>
+#include <cstddef>
 #include <numbers>
 #include <span>
 #include <stdexcept>
@@ -25,6 +26,9 @@
 #include "matrix/real_matrix_owned.hpp"
 
 namespace msl::signal {
+
+enum class WindowMode { Symmetric, Periodic };
+
 // ========================================================================
 // 1. Generate window functions
 // ========================================================================
@@ -34,7 +38,10 @@ namespace msl::signal {
  * @param window Output coefficient buffer.
  * @param n Window length.
  */
-inline void hamming_window(std::span<double> window, size_t n) {
+inline void
+hamming_window(std::span<double> window, size_t n, WindowMode mode) {
+    if (mode != WindowMode::Symmetric && mode != WindowMode::Periodic)
+        throw std::invalid_argument("Invalid window mode");
     if (window.size() != n) {
         throw std::invalid_argument(
             "Hamming window: output buffer size must be equal to n");
@@ -46,10 +53,21 @@ inline void hamming_window(std::span<double> window, size_t n) {
         return;
     }
 
+    const auto denominator = mode == WindowMode::Periodic ? n : n - 1;
     for (size_t i = 0; i < n; ++i) {
         window[i] =
-            0.54 - 0.46 * std::cos(2.0 * std::numbers::pi * i / (n - 1));
+            0.54 - 0.46 * std::cos(2.0 * std::numbers::pi * i / denominator);
     }
+}
+
+inline void hamming_window(std::span<double> window, size_t n) {
+    hamming_window(window, n, WindowMode::Symmetric);
+}
+
+inline std::vector<double> hamming_window(size_t n, WindowMode mode) {
+    std::vector<double> window(n);
+    hamming_window(window, n, mode);
+    return window;
 }
 
 /**
@@ -59,9 +77,7 @@ inline void hamming_window(std::span<double> window, size_t n) {
  * @return Hamming window coefficients.
  */
 inline std::vector<double> hamming_window(size_t n) {
-    std::vector<double> window(n);
-    hamming_window(window, n);
-    return window;
+    return hamming_window(n, WindowMode::Symmetric);
 }
 
 /**
@@ -70,7 +86,9 @@ inline std::vector<double> hamming_window(size_t n) {
  * @param window Output coefficient buffer.
  * @param n Window length.
  */
-inline void hann_window(std::span<double> window, size_t n) {
+inline void hann_window(std::span<double> window, size_t n, WindowMode mode) {
+    if (mode != WindowMode::Symmetric && mode != WindowMode::Periodic)
+        throw std::invalid_argument("Invalid window mode");
     if (window.size() != n) {
         throw std::invalid_argument(
             "Hann window: output buffer size must be equal to n");
@@ -82,10 +100,21 @@ inline void hann_window(std::span<double> window, size_t n) {
         return;
     }
 
+    const auto denominator = mode == WindowMode::Periodic ? n : n - 1;
     for (size_t i = 0; i < n; ++i) {
         window[i] =
-            0.5 * (1.0 - std::cos(2.0 * std::numbers::pi * i / (n - 1)));
+            0.5 * (1.0 - std::cos(2.0 * std::numbers::pi * i / denominator));
     }
+}
+
+inline void hann_window(std::span<double> window, size_t n) {
+    hann_window(window, n, WindowMode::Symmetric);
+}
+
+inline std::vector<double> hann_window(size_t n, WindowMode mode) {
+    std::vector<double> window(n);
+    hann_window(window, n, mode);
+    return window;
 }
 
 /**
@@ -95,9 +124,7 @@ inline void hann_window(std::span<double> window, size_t n) {
  * @return Hann window coefficients.
  */
 inline std::vector<double> hann_window(size_t n) {
-    std::vector<double> window(n);
-    hann_window(window, n);
-    return window;
+    return hann_window(n, WindowMode::Symmetric);
 }
 
 /**
@@ -106,7 +133,10 @@ inline std::vector<double> hann_window(size_t n) {
  * @param window Output coefficient buffer.
  * @param n Window length.
  */
-inline void blackman_window(std::span<double> window, size_t n) {
+inline void
+blackman_window(std::span<double> window, size_t n, WindowMode mode) {
+    if (mode != WindowMode::Symmetric && mode != WindowMode::Periodic)
+        throw std::invalid_argument("Invalid window mode");
     if (window.size() != n) {
         throw std::invalid_argument(
             "Blackman window: output buffer size must be equal to n");
@@ -118,10 +148,22 @@ inline void blackman_window(std::span<double> window, size_t n) {
         return;
     }
 
+    const auto denominator = mode == WindowMode::Periodic ? n : n - 1;
     for (size_t i = 0; i < n; ++i) {
-        window[i] = 0.42 - 0.5 * std::cos(2.0 * std::numbers::pi * i / (n - 1))
-                    + 0.08 * std::cos(4.0 * std::numbers::pi * i / (n - 1));
+        window[i] = 0.42
+                    - 0.5 * std::cos(2.0 * std::numbers::pi * i / denominator)
+                    + 0.08 * std::cos(4.0 * std::numbers::pi * i / denominator);
     }
+}
+
+inline void blackman_window(std::span<double> window, size_t n) {
+    blackman_window(window, n, WindowMode::Symmetric);
+}
+
+inline std::vector<double> blackman_window(size_t n, WindowMode mode) {
+    std::vector<double> window(n);
+    blackman_window(window, n, mode);
+    return window;
 }
 
 /**
@@ -131,9 +173,7 @@ inline void blackman_window(std::span<double> window, size_t n) {
  * @return Blackman window coefficients.
  */
 inline std::vector<double> blackman_window(size_t n) {
-    std::vector<double> window(n);
-    blackman_window(window, n);
-    return window;
+    return blackman_window(n, WindowMode::Symmetric);
 }
 
 /**

@@ -25,7 +25,7 @@ jobs:
       - name: Run C++ tests
         shell: bash
         run: |
-          for t in test_matrix test_signal test_integral test_difference \
+          for t in test_matrix test_signal test_statistics test_integral test_difference \
                    test_interp test_polynomial test_equation test_ode; do
             xmake run "$t" || exit 1
           done
@@ -50,7 +50,7 @@ jobs:
       - name: Run C++ tests
         shell: bash
         run: |
-          for t in test_matrix test_signal test_integral test_difference \
+          for t in test_matrix test_signal test_statistics test_integral test_difference \
                    test_interp test_polynomial test_equation test_ode; do
             xmake run "$t" || exit 1
           done
@@ -76,7 +76,7 @@ jobs:
       - name: Run C++ tests
         shell: pwsh
         run: |
-          $tests = @('test_matrix', 'test_signal', 'test_integral',
+          $tests = @('test_matrix', 'test_signal', 'test_statistics', 'test_integral',
                      'test_difference', 'test_interp', 'test_polynomial',
                      'test_equation', 'test_ode')
           foreach ($test in $tests) {

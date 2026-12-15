@@ -14,9 +14,10 @@ Run from the repository root and select the platform explicitly:
 
 ```sh
 xmake f -p linux -m release -y    # Linux, GCC
-xmake                          # msl plus all eight test executables
+xmake                          # msl plus all nine test executables
 xmake run test_matrix
 xmake run test_signal
+xmake run test_statistics
 ```
 
 Other supported configurations:
@@ -77,13 +78,15 @@ A minimal `main.cpp` is:
 #include <vector>
 #include <msl/matrix.hpp>
 #include <msl/signal.hpp>
+#include <msl/statistics.hpp>
 
 int main() {
     const auto identity = msl::matrix::matrixd::identity(2);
     const std::vector<double> input{1.0, 2.0};
     const auto values = msl::matrix::eigen_interface::matvec(identity, input);
     const auto spectrum = msl::signal::fft(values, 4);
-    return spectrum.size() == 4 ? 0 : 1;
+    const auto stats = msl::statistics::describe(values);
+    return spectrum.size() == 4 && stats.mean == 1.5 ? 0 : 1;
 }
 ```
 
@@ -103,11 +106,12 @@ MSL include roots, Eigen's include path, and C++20 explicitly.
 
 ## Testing
 
-The eight C++ test targets are:
+The nine C++ test targets are:
 
 ```sh
 xmake run test_matrix
 xmake run test_signal
+xmake run test_statistics
 xmake run test_difference
 xmake run test_integral
 xmake run test_interp
@@ -126,7 +130,8 @@ mathematical invariants as well as fixed reference values:
 | Module | Representative checks |
 |--------|-----------------------|
 | Matrix | `P*A = L*U`, QR dimensions and orthogonality, SVD reconstruction, complex eigenpairs, pseudoinverse identities, truncated SVD accuracy |
-| Signal | Row/column FFT round trips, zero padding, Butterworth gains and poles, Welch normalization, covariance lag order, `filtfilt` startup residual and frozen SciPy output |
+| Statistics | Scaled moments, linear quantiles, raw MAD, Pearson, regression, rank deficiency |
+| Signal | Row/column FFT round trips, zero padding, Butterworth gains and poles, shared Welch densities, coherence, FFT and direct lag order, `filtfilt` startup residual and frozen SciPy output |
 | Difference | Non-uniform matrix/vector gradients, analytic vector fields, Savitzky-Golay derivatives, invalid spacing and coordinates |
 | Integral | Cumulative Simpson values against polynomial antiderivatives, quadrature accuracy |
 | Interpolation | Nonlinear data, spline endpoint derivatives, extrapolation and uninitialized use |
@@ -141,7 +146,7 @@ are not required to run the C++ suite; frozen SciPy values are embedded in
 `test_signal`.
 
 The [CI workflow](../.github/workflows/ci.yml) defines Linux GCC, Linux Clang,
-and Windows MSVC jobs that build and run all eight C++ targets. MATLAB checks
+and Windows MSVC jobs that build and run all nine C++ targets. MATLAB checks
 are a separate workflow run locally; configured CI jobs are not evidence of a
 particular revision having passed remotely.
 
@@ -172,7 +177,7 @@ C++20; the checked-in clangd configuration selects C++23 for indexing.
 include/msl/       Public aggregators and implementation headers
 xmake/products.lua Header-only product and dependency declaration
 xmake.lua          Standalone build including development tests
-tests/             Eight test targets and shared assertion helpers
+tests/             Nine test targets and shared assertion helpers
 matlab/validation/ MATLAB comparison scripts and run_all.m
 resource/          Reference data and legacy MATLAB utilities
 docs/              Current API and developer documentation
