@@ -46,9 +46,9 @@ magnitude_squared_coherence(std::span<const double> pxx,
         }
         // Normalize components before taking their norm, including when
         // both powers and the cross spectrum are subnormal.
-        const double large = std::sqrt(std::max(a, b)),
-                     small = std::sqrt(std::min(a, b));
-        const double r = std::hypot(z.real() / large, z.imag() / large) / small;
+        const double high = std::sqrt(std::max(a, b)),
+                     low = std::sqrt(std::min(a, b));
+        const double r = std::hypot(z.real() / high, z.imag() / high) / low;
         if (r > 1 + 64 * std::numeric_limits<double>::epsilon())
             output[k] = undefined;
         else
